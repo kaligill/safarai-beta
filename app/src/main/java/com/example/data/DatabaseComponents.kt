@@ -75,6 +75,17 @@ data class VerificationReport(
     val createdDate: Long = System.currentTimeMillis()
 )
 
+@Entity(tableName = "saved_reports")
+data class SavedReport(
+    @PrimaryKey(autoGenerate = true) val id: Int = 0,
+    val type: String = "CV_ANALYSIS",
+    val title: String = "",
+    val rating: String = "",
+    val summary: String = "",
+    val fullJsonData: String = "",
+    val createdAt: Long = System.currentTimeMillis()
+)
+
 @Entity(tableName = "interview_preps")
 data class InterviewPrep(
     @PrimaryKey(autoGenerate = true) val id: Int = 0,
@@ -106,11 +117,24 @@ interface AppDao {
     suspend fun deleteJobById(jobId: Int)
 
     // Verification Reports (Scam Checker)
-    @Query("SELECT * FROM verification_reports ORDER BY timestamp DESC")
+    @Query("SELECT * FROM verification_reports ORDER BY createdDate DESC")
     fun getVerificationReports(): Flow<List<VerificationReport>>
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertReport(report: VerificationReport)
+
+    @Query("DELETE FROM verification_reports WHERE id = :reportId")
+    suspend fun deleteReportById(reportId: Int)
+
+    // Local Saved CV and report records
+    @Query("SELECT * FROM saved_reports ORDER BY createdAt DESC")
+    fun getSavedReports(): Flow<List<SavedReport>>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertSavedReport(report: SavedReport)
+
+    @Query("DELETE FROM saved_reports WHERE id = :reportId")
+    suspend fun deleteSavedReportById(reportId: Int)
 
     // Interview Prep Study Material
     @Query("SELECT * FROM interview_preps ORDER BY id DESC")
@@ -126,8 +150,8 @@ interface AppDao {
 // --- Room Database Class ---
 
 @Database(
-    entities = [UserProfile::class, SavedJob::class, VerificationReport::class, InterviewPrep::class],
-    version = 4,
+    entities = [UserProfile::class, SavedJob::class, VerificationReport::class, SavedReport::class, InterviewPrep::class],
+    version = 5,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {

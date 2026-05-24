@@ -6,6 +6,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.*
 import androidx.compose.runtime.*
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.TextStyle
@@ -14,6 +15,8 @@ import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.data.CvAnalysisReport
+import com.example.data.OpenRouterAiService
 import com.example.navigation.Screen
 import com.example.ui.theme.ContentGray
 import com.example.ui.theme.IceBlue
@@ -28,23 +31,16 @@ import androidx.compose.material.icons.filled.Lightbulb
 import androidx.compose.material.icons.filled.Score
 import androidx.compose.material.icons.filled.Sparkle
 
-private data class CvAnalysisResult(
-    val atsScore: Int,
-    val weakPoints: List<String>,
-    val missingSkills: List<String>,
-    val improvedSummary: String,
-    val suggestedJobTitles: List<String>,
-    val bestTargetCountries: List<String>,
-    val improvedBullets: List<String>
-)
-
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun CvAnalyzerScreen(
     onNavigate: (Screen) -> Unit
 ) {
     var cvText by remember { mutableStateOf("") }
-    var analysis by remember { mutableStateOf<CvAnalysisResult?>(null) }
+    var analysis by remember { mutableStateOf<CvAnalysisReport?>(null) }
+    var isAiAnalyzing by remember { mutableStateOf(false) }
+    var aiError by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -65,7 +61,7 @@ fun CvAnalyzerScreen(
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    text = "Paste your CV text and get instant rule-based feedback.",
+                    text = "Paste your CV text and get instant AI-enhanced feedback with rule-based fallback.",
                     color = ContentGray,
                     fontSize = 14.sp
                 )
@@ -101,14 +97,37 @@ fun CvAnalyzerScreen(
         )
 
         Button(
-            onClick = { analysis = analyzeCvText(cvText) },
+            onClick = {
+                aiError = null
+                isAiAnalyzing = true
+                coroutineScope.launch {
+                    try {
+                        analysis = OpenRouterAiService.analyzeCv(cvText)
+                    } catch (e: Exception) {
+                        aiError = e.message ?: "AI failed. Showing rule-based result."
+                        analysis = analyzeCvText(cvText)
+                    } finally {
+                        isAiAnalyzing = false
+                    }
+                }
+            },
             modifier = Modifier.fillMaxWidth().height(50.dp),
-            colors = ButtonDefaults.buttonColors(containerColor = IceBlue)
+            colors = ButtonDefaults.buttonColors(containerColor = IceBlue),
+            enabled = !isAiAnalyzing
         ) {
-            Text("Analyze CV", color = OffWhite, fontWeight = FontWeight.Bold)
+            Text(
+                if (isAiAnalyzing) "Analyzing with AI..." else "Analyze CV",
+                color = OffWhite,
+                fontWeight = FontWeight.Bold
+            )
         }
 
-        Spacer(modifier = Modifier.height(18.dp))
+        Spacer(modifier = Modifier.height(8.dp))
+        aiError?.let { errorMessage ->
+            Text(errorMessage, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+        }
+        Spacer(modifier = Modifier.height(10.dp))
 
         analysis?.let { result ->
             ResultCard(title = "ATS Score", icon = Icons.Default.Score) {
@@ -118,7 +137,7 @@ fun CvAnalyzerScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             ResultCard(title = "Weak points", icon = Icons.Default.Lightbulb) {
-                result.weakPoints.forEach { point ->
+                result.weaknesses.forEach { point ->
                     Text("• $point", color = OffWhite, fontSize = 13.sp)
                 }
             }
@@ -160,7 +179,7 @@ fun CvAnalyzerScreen(
             Spacer(modifier = Modifier.height(16.dp))
 
             ResultCard(title = "Improved bullets", icon = Icons.Default.Sparkle) {
-                result.improvedBullets.forEach { bullet ->
+                result.improvedBulletPoints.forEach { bullet ->
                     Text("• $bullet", color = OffWhite, fontSize = 13.sp, lineHeight = 18.sp)
                 }
             }
@@ -199,17 +218,17 @@ private fun ResultCard(title: String, icon: androidx.compose.ui.graphics.vector.
     }
 }
 
-private fun analyzeCvText(text: String): CvAnalysisResult {
+private fun analyzeCvText(text: String): CvAnalysisReport {
     val cleaned = text.trim()
     if (cleaned.isEmpty()) {
-        return CvAnalysisResult(
+        return CvAnalysisReport(
             atsScore = 0,
-            weakPoints = listOf("No CV text provided."),
+            weaknesses = listOf("No CV text provided."),
             missingSkills = listOf("Clear work history", "Relevant skills", "Action-oriented achievements"),
             improvedSummary = "Please paste your CV text above to receive feedback.",
             suggestedJobTitles = listOf("General Operations Associate", "Customer Support Specialist", "Administrative Assistant"),
             bestTargetCountries = listOf("Germany", "Netherlands", "Canada"),
-            improvedBullets = listOf("Start with a clear professional summary.", "Add measurable accomplishments for each role.", "Use strong action verbs and keywords.")
+            improvedBulletPoints = listOf("Start with a clear professional summary.", "Add measurable accomplishments for each role.", "Use strong action verbs and keywords.")
         )
     }
 
@@ -231,13 +250,13 @@ private fun analyzeCvText(text: String): CvAnalysisResult {
     val scoreBase = 30 + minOf(words.size / 15, 30) + minOf(presentSkills.size * 6, 30)
     val atsScore = scoreBase.coerceAtMost(95)
 
-    val weakPoints = mutableListOf<String>()
-    if (words.size < 150) weakPoints += "CV appears short and may lack detail."
-    if (words.size > 600) weakPoints += "CV is long and may lose recruiter focus."
-    if (!cleaned.contains("achieved", ignoreCase = true) && !cleaned.contains("improved", ignoreCase = true)) weakPoints += "Few measurable achievements are described."
-    if (!cleaned.contains("managed", ignoreCase = true) && !cleaned.contains("led", ignoreCase = true) && !cleaned.contains("delivered", ignoreCase = true)) weakPoints += "More leadership and delivery verbs would strengthen this CV."
-    if (presentSkills.isEmpty()) weakPoints += "Not enough clear skills keywords for an ATS-friendly CV."
-    if (weakPoints.isEmpty()) weakPoints += "CV has a solid base but can still be improved with clearer metrics."
+    val weaknesses = mutableListOf<String>()
+    if (words.size < 150) weaknesses += "CV appears short and may lack detail."
+    if (words.size > 600) weaknesses += "CV is long and may lose recruiter focus."
+    if (!cleaned.contains("achieved", ignoreCase = true) && !cleaned.contains("improved", ignoreCase = true)) weaknesses += "Few measurable achievements are described."
+    if (!cleaned.contains("managed", ignoreCase = true) && !cleaned.contains("led", ignoreCase = true) && !cleaned.contains("delivered", ignoreCase = true)) weaknesses += "More leadership and delivery verbs would strengthen this CV."
+    if (presentSkills.isEmpty()) weaknesses += "Not enough clear skills keywords for an ATS-friendly CV."
+    if (weaknesses.isEmpty()) weaknesses += "CV has a solid base but can still be improved with clearer metrics."
 
     val suggestedJobTitles = buildList {
         when {
@@ -280,7 +299,7 @@ private fun analyzeCvText(text: String): CvAnalysisResult {
         }
     }
 
-    val improvedBullets = buildList {
+    val improvedBulletPoints = buildList {
         if (cleaned.contains("managed", ignoreCase = true) || cleaned.contains("led", ignoreCase = true)) {
             add("Led cross-functional teams to deliver projects on time and improve process efficiency.")
         } else {
@@ -298,13 +317,13 @@ private fun analyzeCvText(text: String): CvAnalysisResult {
         }
     }
 
-    return CvAnalysisResult(
+    return CvAnalysisReport(
         atsScore = atsScore,
-        weakPoints = weakPoints,
+        weaknesses = weaknesses,
         missingSkills = missingSkills,
         improvedSummary = improvedSummary,
         suggestedJobTitles = suggestedJobTitles.take(4),
         bestTargetCountries = bestTargetCountries,
-        improvedBullets = improvedBullets
+        improvedBulletPoints = improvedBulletPoints
     )
 }

@@ -26,7 +26,10 @@ data class ScamReport(
     val redFlags: List<String>,
     val missingInformation: List<String>,
     val recommendation: String,
-    val disclaimer: String
+    val disclaimer: String,
+    val aiRecruiterQuestions: List<String> = emptyList(),
+    val aiExplanation: String = "",
+    val isAiEnhanced: Boolean = false
 )
 
 fun JobOfferInput.evaluateScamRisk(): ScamReport {
@@ -145,6 +148,20 @@ fun ScamReport.toVerificationReport(input: JobOfferInput): VerificationReport {
         redFlagsJson = JSONArray(redFlags).toString(),
         recommendation = recommendation,
         createdDate = System.currentTimeMillis()
+    )
+}
+
+fun ScamReport.mergeWithAi(aiReport: ScamReport): ScamReport {
+    return copy(
+        score = maxOf(score, aiReport.score),
+        riskLevel = aiReport.riskLevel.ifBlank { riskLevel },
+        redFlags = (redFlags + aiReport.redFlags).distinct(),
+        missingInformation = (missingInformation + aiReport.missingInformation).distinct(),
+        recommendation = aiReport.recommendation.ifBlank { recommendation },
+        disclaimer = disclaimer,
+        aiRecruiterQuestions = aiReport.aiRecruiterQuestions,
+        aiExplanation = aiReport.aiExplanation,
+        isAiEnhanced = aiReport.isAiEnhanced || isAiEnhanced
     )
 }
 

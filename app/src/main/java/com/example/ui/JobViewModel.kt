@@ -13,7 +13,8 @@ enum class ActiveTab {
     DOCUMENTS,  // Detailed Asian-to-Europe document guide & tracking
     CV_BUILDER, // AI Europass CV & Cover Letter Optimizer
     INTERVIEW,  // AI Interview Practice and Relocation prep
-    SCAM_GUARD  // Forensic Checker & Scam Warnings
+    SCAM_GUARD, // Forensic Checker & Scam Warnings
+    SAVED_REPORTS // Saved analysis history for scam checks and CV reviews
 }
 
 class JobViewModel(application: Application) : AndroidViewModel(application) {
@@ -28,6 +29,9 @@ class JobViewModel(application: Application) : AndroidViewModel(application) {
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val verificationReports: StateFlow<List<VerificationReport>> = repository.verificationReports
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val savedReports: StateFlow<List<SavedReport>> = repository.savedReports
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
 
     val interviewPreps: StateFlow<List<InterviewPrep>> = repository.interviewPreps
@@ -546,6 +550,20 @@ class JobViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch {
             repository.deleteReport(reportId)
             showFeedback("Saved report deleted.")
+        }
+    }
+
+    fun saveCvReport(report: SavedReport) {
+        viewModelScope.launch {
+            repository.saveReport(report)
+            showFeedback("CV analysis report saved locally.")
+        }
+    }
+
+    fun deleteSavedCvReport(reportId: Int) {
+        viewModelScope.launch {
+            repository.deleteSavedReport(reportId)
+            showFeedback("Saved CV report removed.")
         }
     }
 

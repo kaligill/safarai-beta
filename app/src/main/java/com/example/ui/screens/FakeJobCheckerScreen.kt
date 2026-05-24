@@ -14,11 +14,14 @@ import androidx.compose.ui.text.input.KeyboardOptions
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.runtime.rememberCoroutineScope
 import com.example.data.JobOfferInput
+import com.example.data.OpenRouterAiService
 import com.example.data.ScamReport
 import com.example.data.VerificationReport
 import com.example.data.evaluateScamRisk
 import com.example.data.toVerificationReport
+import com.example.data.mergeWithAi
 import com.example.navigation.Screen
 import com.example.ui.theme.ContentGray
 import com.example.ui.theme.IceBlue
@@ -38,6 +41,9 @@ fun FakeJobCheckerScreen(
 ) {
     var input by remember { mutableStateOf(JobOfferInput()) }
     var report by remember { mutableStateOf<ScamReport?>(null) }
+    var isAiAnalyzing by remember { mutableStateOf(false) }
+    var aiError by remember { mutableStateOf<String?>(null) }
+    val coroutineScope = rememberCoroutineScope()
 
     Column(
         modifier = Modifier
@@ -156,17 +162,55 @@ fun FakeJobCheckerScreen(
         Spacer(modifier = Modifier.height(16.dp))
 
         Button(
-            onClick = { report = input.evaluateScamRisk() },
+            onClick = {
+                aiError = null
+                report = input.evaluateScamRisk()
+            },
             modifier = Modifier.fillMaxWidth().height(52.dp),
             colors = ButtonDefaults.buttonColors(containerColor = IceBlue)
         ) {
             Text("Analyze job offer", color = OffWhite, fontWeight = FontWeight.Bold)
         }
 
-        Spacer(modifier = Modifier.height(20.dp))
+        Spacer(modifier = Modifier.height(16.dp))
 
         report?.let { result ->
             ScamResultCard(report = result)
+
+            Spacer(modifier = Modifier.height(12.dp))
+
+            Button(
+                onClick = {
+                    aiError = null
+                    isAiAnalyzing = true
+                    val ruleReport = result
+                    coroutineScope.launch {
+                        try {
+                            val aiReport = OpenRouterAiService.analyzeJobOffer(input)
+                            report = ruleReport.mergeWithAi(aiReport)
+                        } catch (e: Exception) {
+                            aiError = e.message ?: "AI analysis failed. Showing rule-based result."
+                            report = ruleReport
+                        } finally {
+                            isAiAnalyzing = false
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().height(48.dp),
+                colors = ButtonDefaults.buttonColors(containerColor = WarningGold),
+                enabled = !isAiAnalyzing
+            ) {
+                Text(
+                    if (isAiAnalyzing) "Analyzing with AI..." else "Enhance with AI",
+                    color = OffWhite,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+
+            aiError?.let { message ->
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(message, color = MaterialTheme.colorScheme.error, fontSize = 12.sp)
+            }
 
             Spacer(modifier = Modifier.height(12.dp))
 
@@ -310,6 +354,20 @@ private fun ScamResultCard(report: ScamReport) {
             Text(report.recommendation, color = OffWhite, fontSize = 12.sp, lineHeight = 17.sp)
 
             Spacer(modifier = Modifier.height(14.dp))
+            if (report.aiExplanation.isNotBlank()) {
+                Text("AI Explanation:", color = IceBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(report.aiExplanation, color = OffWhite, fontSize = 12.sp, lineHeight = 17.sp)
+                Spacer(modifier = Modifier.height(12.dp))
+            }
+            if (report.aiRecruiterQuestions.isNotEmpty()) {
+                Text("Recruiter questions to ask:", color = IceBlue, fontWeight = FontWeight.Bold, fontSize = 13.sp)
+                Spacer(modifier = Modifier.height(6.dp))
+                report.aiRecruiterQuestions.forEach { question ->
+                    Text("• $question", color = OffWhite, fontSize = 12.sp)
+                }
+                Spacer(modifier = Modifier.height(12.dp))
+            }
             Text("Disclaimer:", color = ContentGray, fontWeight = FontWeight.Bold, fontSize = 13.sp)
             Spacer(modifier = Modifier.height(4.dp))
             Text(report.disclaimer, color = ContentGray, fontSize = 11.sp, lineHeight = 16.sp)

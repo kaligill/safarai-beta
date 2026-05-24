@@ -33,12 +33,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.lifecycle.viewmodel.compose.viewModel
-import com.example.data.SavedJob
-import com.example.data.UserProfile
+import com.example.data.*
 import com.example.ui.ActiveTab
 import com.example.ui.JobViewModel
 import com.example.ui.theme.*
 import kotlinx.coroutines.delay
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 import org.json.JSONArray
 import kotlinx.coroutines.launch
 
@@ -63,6 +65,7 @@ fun MainContentScreen() {
     val filteredJobs by viewModel.filteredJobs.collectAsState()
     val savedJobsList by viewModel.savedJobs.collectAsState()
     val reports by viewModel.verificationReports.collectAsState()
+    val savedReports by viewModel.savedReports.collectAsState()
     val interviewPreps by viewModel.interviewPreps.collectAsState()
     val isAiLoading by viewModel.isAiLoading.collectAsState()
     val feedbackMessage by viewModel.feedbackMessage.collectAsState()
@@ -260,6 +263,20 @@ fun MainContentScreen() {
                     ),
                     modifier = Modifier.testTag("nav_scam_guard")
                 )
+                NavigationBarItem(
+                    selected = currentTab == ActiveTab.SAVED_REPORTS,
+                    onClick = { viewModel.switchTab(ActiveTab.SAVED_REPORTS) },
+                    icon = { Icon(Icons.Default.Folder, contentDescription = "Saved Reports") },
+                    label = { Text("Saved") },
+                    colors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = IceBlue,
+                        selectedTextColor = IceBlue,
+                        unselectedIconColor = ContentGray,
+                        unselectedTextColor = ContentGray,
+                        indicatorColor = DarkCharcoal
+                    ),
+                    modifier = Modifier.testTag("nav_saved_reports")
+                )
             }
         }
     ) { paddingValues ->
@@ -326,6 +343,7 @@ fun MainContentScreen() {
                                 profile = userProfile,
                                 isAiLoading = isAiLoading,
                                 onOptimize = { rawBackground -> viewModel.optimizeCv(rawBackground) },
+                                onSaveCvReport = { report -> viewModel.saveCvReport(report) },
                                 clipboardManager = clipboardManager
                             )
                             ActiveTab.INTERVIEW -> InterviewTabContent(
@@ -338,6 +356,12 @@ fun MainContentScreen() {
                                 reports = reports,
                                 isAiLoading = isAiLoading,
                                 onRunCheck = { query -> viewModel.checkScamQuery(query) }
+                            )
+                            ActiveTab.SAVED_REPORTS -> SavedReportsTabContent(
+                                scamReports = reports,
+                                cvReports = savedReports,
+                                onDeleteScamReport = { viewModel.deleteSavedReport(it) },
+                                onDeleteCvReport = { viewModel.deleteSavedCvReport(it) }
                             )
                         }
                     }
@@ -1535,6 +1559,7 @@ fun CvBuilderTabContent(
     profile: UserProfile?,
     isAiLoading: Boolean,
     onOptimize: (String) -> Unit,
+    onSaveCvReport: (SavedReport) -> Unit,
     clipboardManager: androidx.compose.ui.platform.ClipboardManager
 ) {
     var rawBackgroundText by remember { mutableStateOf("") }
@@ -1693,6 +1718,26 @@ fun CvBuilderTabContent(
                                 .verticalScroll(rememberScrollState())
                         )
                     }
+                }
+
+                Spacer(modifier = Modifier.height(16.dp))
+
+                Button(
+                    onClick = {
+                        onSaveCvReport(
+                            SavedReport(
+                                type = "CV_ANALYSIS",
+                                title = "CV report for ${profile.targetJobTitle.ifBlank { "your target role" }}",
+                                rating = "AI Optimized",
+                                summary = profile.optimizedCv.take(140),
+                                fullJsonData = "Optimized CV:\n${profile.optimizedCv}\n\nCover Letter:\n${profile.coverLetter}"
+                            )
+                        )
+                    },
+                    modifier = Modifier.fillMaxWidth().height(48.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = SageGreen)
+                ) {
+                    Text("Save CV analysis", color = DarkCharcoal, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -1988,6 +2033,109 @@ fun ScamGuardTabContent(
             }
         }
     }
+}
+
+@Composable
+fun SavedReportsTabContent(
+    scamReports: List<VerificationReport>,
+    cvReports: List<SavedReport>,
+    onDeleteScamReport: (Int) -> Unit,
+    onDeleteCvReport: (Int) -> Unit
+) {
+    Column(
+        modifier = Modifier
+            .fillMaxSize()
+            .verticalScroll(rememberScrollState())
+            .padding(16.dp)
+    ) {
+        Text("Saved Reports", color = OffWhite, fontSize = 24.sp, fontWeight = FontWeight.Bold)
+        Spacer(modifier = Modifier.height(6.dp))
+        Text("Review your last scam checks and saved CV analysis reports.", color = ContentGray, fontSize = 14.sp)
+
+        Spacer(modifier = Modifier.height(18.dp))
+
+        if (scamReports.isEmpty() && cvReports.isEmpty()) {
+            Box(
+                modifier = Modifier.fillMaxSize(),
+                contentAlignment = Alignment.Center
+            ) {
+                Text("No saved reports yet. Run a scam check or save a CV analysis to get started.", color = ContentGray, fontSize = 14.sp)
+            }
+            return
+        }
+
+        if (scamReports.isNotEmpty()) {
+            Text("Saved Scam Reports", color = OffWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            scamReports.forEach { report ->
+                val ratingColor = when (report.riskRating) {
+                    "HIGH SCAM RISK" -> AlertRed
+                    "SUSPICIOUS" -> WarningGold
+                    else -> SageGreen
+                }
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WarmMediumGray),
+                    border = BorderStroke(1.dp, ratingColor.copy(alpha = 0.6f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(report.jobTitle.ifBlank { "Saved scam report" }, color = OffWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(report.companyName.ifBlank { report.queryText.takeIf { it.isNotEmpty() } ?: "Unknown source" }, color = ContentGray, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { onDeleteScamReport(report.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete scam report", tint = AlertRed)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("${report.riskRating} • ${formatSavedReportDate(report.createdDate)}", color = ratingColor, fontSize = 12.sp)
+                    }
+                }
+            }
+        }
+
+        if (cvReports.isNotEmpty()) {
+            Spacer(modifier = Modifier.height(18.dp))
+            Text("Saved CV Reports", color = OffWhite, fontWeight = FontWeight.Bold, fontSize = 16.sp)
+            Spacer(modifier = Modifier.height(10.dp))
+            cvReports.forEach { report ->
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = WarmMediumGray),
+                    border = BorderStroke(1.dp, IceBlue.copy(alpha = 0.4f)),
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 12.dp)
+                ) {
+                    Column(modifier = Modifier.padding(14.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column {
+                                Text(report.title.ifBlank { "Saved CV report" }, color = OffWhite, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                                Text(report.rating, color = ContentGray, fontSize = 12.sp)
+                            }
+                            IconButton(onClick = { onDeleteCvReport(report.id) }) {
+                                Icon(Icons.Default.Delete, contentDescription = "Delete CV report", tint = AlertRed)
+                            }
+                        }
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text(report.summary.takeIf { it.isNotBlank() } ?: "No summary available", color = OffWhite, fontSize = 12.sp)
+                        Spacer(modifier = Modifier.height(8.dp))
+                        Text("Saved ${formatSavedReportDate(report.createdAt)}", color = ContentGray, fontSize = 11.sp)
+                    }
+                }
+            }
+        }
+    }
+}
+
+private fun formatSavedReportDate(timestamp: Long): String {
+    return SimpleDateFormat("yyyy-MM-dd HH:mm", Locale.getDefault()).format(Date(timestamp))
 }
 
 data class ScamCategory(val title: String, val desc: String)
