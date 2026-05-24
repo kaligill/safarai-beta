@@ -1,0 +1,6 @@
+{
+  "name": "Safar AI",
+  "description": "Safar AI: High-Trust Asia-to-Europe job platform with AI-guided work permits, CV optimization, fast employer matches, and direct sponsor verification.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
